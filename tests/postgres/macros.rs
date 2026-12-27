@@ -364,6 +364,65 @@ async fn test_many_args() -> anyhow::Result<()> {
 }
 
 #[sqlx_macros::test]
+async fn test_many_columns() -> anyhow::Result<()> {
+    struct Columns {
+        a0: i32,
+        a1: i32,
+        a2: i32,
+        name: String,
+        a4: i64,
+        id: i32,
+        b0: i32,
+        b1: i32,
+        b2: i32,
+        b3: i32,
+        b4: i32,
+        b5: i32,
+        b6: i32,
+        b7: i32,
+        b8: i32,
+        b9: i32,
+        b10: i32,
+        b11: i32,
+        b12: i32,
+        b13: i32,
+        b14: i32,
+        b15: i32,
+        b16: i32,
+        b17: Option<i32>,
+    }
+
+    let mut conn = new::<Postgres>().await?;
+
+    // more than 16 consecutive columns of a known type after one with a wildcard override
+    let row = sqlx::query_as!(
+        Columns,
+        r#"
+        select 1 as "a0!", 2 as "a1!", 3 as "a2!", 'four' as "name!", 5 as "a4!", 6 as "id!: _",
+            10 as "b0!", 11 as "b1!", 12 as "b2!", 13 as "b3!", 14 as "b4!", 15 as "b5!",
+            16 as "b6!", 17 as "b7!", 18 as "b8!", 19 as "b9!", 20 as "b10!", 21 as "b11!",
+            22 as "b12!", 23 as "b13!", 24 as "b14!", 25 as "b15!", 26 as "b16!", 27 as b17
+        "#
+    )
+    .fetch_one(&mut conn)
+    .await?;
+
+    assert_eq!((row.a0, row.a1, row.a2), (1, 2, 3));
+    assert_eq!((&*row.name, row.a4, row.id), ("four", 5, 6));
+    assert_eq!(
+        [row.b0, row.b1, row.b2, row.b3, row.b4, row.b5, row.b6, row.b7, row.b8],
+        [10, 11, 12, 13, 14, 15, 16, 17, 18]
+    );
+    assert_eq!(
+        [row.b9, row.b10, row.b11, row.b12, row.b13, row.b14, row.b15, row.b16],
+        [19, 20, 21, 22, 23, 24, 25, 26]
+    );
+    assert_eq!(row.b17, Some(27));
+
+    Ok(())
+}
+
+#[sqlx_macros::test]
 async fn test_array_from_slice() -> anyhow::Result<()> {
     let mut conn = new::<Postgres>().await?;
 

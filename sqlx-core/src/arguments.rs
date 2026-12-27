@@ -29,6 +29,22 @@ pub trait Arguments: Send + Sized + Default {
     }
 }
 
+/// Adds `value` unless adding an earlier one failed. Used by the query macros.
+#[doc(hidden)]
+pub fn add_argument<'t, DB, T>(
+    arguments: &mut Result<<DB as Database>::Arguments, BoxDynError>,
+    value: T,
+) where
+    DB: Database,
+    T: Encode<'t, DB> + Type<DB>,
+{
+    if let Ok(args) = arguments {
+        if let Err(error) = args.add(value) {
+            *arguments = Err(error);
+        }
+    }
+}
+
 pub trait IntoArguments<DB: Database>: Sized + Send {
     fn into_arguments(self) -> <DB as Database>::Arguments;
 }

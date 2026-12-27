@@ -62,31 +62,30 @@ pub fn quote_args<DB: DatabaseExt>(
 
                     let param_ty = get_param_type::<DB>(param_ty, config, warnings, i)?;
 
-                    Ok(quote_spanned!(expr.span() =>
-                        // this shouldn't actually run
-                        #[allow(clippy::missing_panics_doc, clippy::unreachable)]
-                        if false {
-                            use ::sqlx::ty_match::{WrapSameExt as _, MatchBorrowExt as _};
+                    Ok(quote_spanned!(expr.span() => {
+                        // if `expr` is `Option<T>`, get `Option<$ty>`, otherwise `$ty`
+                        let ty_check = ::sqlx::ty_match::WrapSame::<#param_ty, _>::new(#name).wrap_same();
 
-                            // evaluate the expression only once in case it contains moves
-                            let expr = ::sqlx::ty_match::dupe_value(#name);
+                        // if `expr` is `&str`, convert `String` to `&str`
+                        let (mut _ty_check, match_borrow) = ::sqlx::ty_match::MatchBorrow::new(ty_check, #name);
 
-                            // if `expr` is `Option<T>`, get `Option<$ty>`, otherwise `$ty`
-                            let ty_check = ::sqlx::ty_match::WrapSame::<#param_ty, _>::new(&expr).wrap_same();
-
-                            // if `expr` is `&str`, convert `String` to `&str`
-                            let (mut _ty_check, match_borrow) = ::sqlx::ty_match::MatchBorrow::new(ty_check, &expr);
-
-                            _ty_check = match_borrow.match_borrow();
-
-                            // this causes move-analysis to effectively ignore this block
-                            ::std::unreachable!();
-                        }
-                    ))
+                        _ty_check = match_borrow.match_borrow();
+                    }))
                 })
                 .collect::<crate::Result<TokenStream>>()?
         }
     };
+
+    let args_check = (!args_check.is_empty()).then(|| {
+        quote! {
+            // this shouldn't actually run
+            if false {
+                use ::sqlx::ty_match::{WrapSameExt as _, MatchBorrowExt as _};
+
+                #args_check
+            }
+        }
+    });
 
     let args_count = input.arg_exprs.len();
 
@@ -100,15 +99,8 @@ pub fn quote_args<DB: DatabaseExt>(
             #args_count,
             0 #(+ ::sqlx::encode::Encode::<#db_path>::size_hint(#arg_name))*
         );
-        let query_args = 'args: {
-            #(
-                if let ::core::result::Result::Err(sqlx_args_error) = query_args.add(#arg_name) {
-                    break 'args ::core::result::Result::Err(sqlx_args_error);
-                }
-            )*
-
-            ::core::result::Result::<_, ::sqlx::error::BoxDynError>::Ok(query_args)
-        };
+        let mut query_args = ::core::result::Result::<_, ::sqlx::error::BoxDynError>::Ok(query_args);
+        #(::sqlx::__add_argument::<#db_path, _>(&mut query_args, #arg_name);)*
     })
 }
 

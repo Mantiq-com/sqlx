@@ -10,6 +10,8 @@ compile_error!(
 );
 
 pub use sqlx_core::acquire::Acquire;
+#[doc(hidden)]
+pub use sqlx_core::arguments::add_argument as __add_argument;
 pub use sqlx_core::arguments::{Arguments, IntoArguments};
 pub use sqlx_core::column::Column;
 pub use sqlx_core::column::ColumnIndex;
@@ -29,6 +31,8 @@ pub use sqlx_core::query_builder::{self, QueryBuilder};
 pub use sqlx_core::query_scalar::query_scalar_with_result as __query_scalar_with_result;
 pub use sqlx_core::query_scalar::{query_scalar, query_scalar_with};
 pub use sqlx_core::raw_sql::{raw_sql, RawSql};
+#[doc(hidden)]
+pub use sqlx_core::row::decode_columns as __decode_columns;
 pub use sqlx_core::row::Row;
 pub use sqlx_core::sql_str::{AssertSqlSafe, SqlSafeStr, SqlStr};
 pub use sqlx_core::statement::Statement;

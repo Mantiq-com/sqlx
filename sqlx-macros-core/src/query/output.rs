@@ -4,6 +4,7 @@ use syn::Type;
 
 use sqlx_core::column::{Column, ColumnOrigin};
 use sqlx_core::describe::Describe;
+use sqlx_core::row::DECODE_COLUMNS_MAX;
 
 use crate::database::DatabaseExt;
 
@@ -143,47 +144,68 @@ pub fn quote_query_as<DB: DatabaseExt>(
     bind_args: &Ident,
     columns: &[RustColumn],
 ) -> TokenStream {
-    let instantiations = columns.iter().enumerate().map(
-        |(
-            i,
-            RustColumn {
-                var_name, type_, ..
-            },
-        )| {
-            match (input.checked, type_) {
-                // we guarantee the type is valid so we can skip the runtime check
-                (true, ColumnType::Exact(type_)) => quote! {
-                    // binding to a `let` avoids confusing errors about
-                    // "try expression alternatives have incompatible types"
-                    // it doesn't seem to hurt inference in the other branches
+    let row_path = DB::row_path();
+
+    let mut instantiations = Vec::new();
+    let mut i = 0;
+
+    while let Some(RustColumn {
+        var_name, type_, ..
+    }) = columns.get(i)
+    {
+        let first = i;
+        i += 1;
+
+        instantiations.push(match (input.checked, type_) {
+            // we guarantee the type is valid so we can skip the runtime check
+            (true, ColumnType::Exact(_)) => {
+                let (var_names, types): (Vec<_>, Vec<_>) = columns[first..]
+                    .iter()
+                    .take(DECODE_COLUMNS_MAX)
+                    .map_while(|column| match &column.type_ {
+                        ColumnType::Exact(type_) => Some((&column.var_name, type_)),
+                        _ => None,
+                    })
+                    .unzip();
+
+                i = first + types.len();
+
+                quote! {
                     #[allow(non_snake_case)]
-                    let #var_name = row.try_get_unchecked::<#type_, _>(#i)?.into();
-                },
-                // type was overridden to be a wildcard so we fallback to the runtime check
-                (true, ColumnType::Wildcard) => quote! (
-                #[allow(non_snake_case)]
-                let #var_name = row.try_get(#i)?;
-                ),
-                (true, ColumnType::OptWildcard) => {
-                    quote! (
-                    #[allow(non_snake_case)]
-                    let #var_name = row.try_get::<::std::option::Option<_>, _>(#i)?;
-                    )
+                    let (#(#var_names,)*) = ::sqlx::__decode_columns::<(#(#types,)*), #row_path>(&row, #first)?;
                 }
-                // macro is the `_unchecked!()` variant so this will die in decoding if it's wrong
-                (false, _) => quote!(
+            }
+            // type was overridden to be a wildcard so we fallback to the runtime check
+            (true, ColumnType::Wildcard) => quote! (
                 #[allow(non_snake_case)]
-                let #var_name = row.try_get_unchecked(#i)?;
-                ),
+                let #var_name = row.try_get(#first)?;
+            ),
+            (true, ColumnType::OptWildcard) => quote! (
+                #[allow(non_snake_case)]
+                let #var_name = row.try_get::<::std::option::Option<_>, _>(#first)?;
+            ),
+            // macro is the `_unchecked!()` variant so this will die in decoding if it's wrong
+            (false, _) => quote!(
+                #[allow(non_snake_case)]
+                let #var_name = row.try_get_unchecked(#first)?;
+            ),
+        });
+    }
+
+    let ident = columns.iter().map(|col| &col.ident);
+    let value = columns.iter().map(
+        |RustColumn {
+             var_name, type_, ..
+         }| {
+            match (input.checked, type_) {
+                // the field of a given struct can have another type than the column
+                (true, ColumnType::Exact(_)) => quote!(#var_name.into()),
+                _ => quote!(#var_name),
             }
         },
     );
 
-    let ident = columns.iter().map(|col| &col.ident);
-    let var_name = columns.iter().map(|col| &col.var_name);
-
     let db_path = DB::db_path();
-    let row_path = DB::row_path();
 
     // if this query came from a file, use `include_str!()` to tell the compiler where it came from
     let sql = if let Some(ref path) = &input.file_path {
@@ -199,7 +221,7 @@ pub fn quote_query_as<DB: DatabaseExt>(
 
             #(#instantiations)*
 
-            ::std::result::Result::Ok(#out_ty { #(#ident: #var_name),* })
+            ::std::result::Result::Ok(#out_ty { #(#ident: #value),* })
         })
     }
 }

@@ -206,3 +206,58 @@ where
 
     debug_map.finish()
 }
+
+/// Decodes the consecutive columns starting at `first` into a tuple, without checking their types.
+///
+/// Used by the query macros.
+#[doc(hidden)]
+#[inline]
+pub fn decode_columns<'r, C, R>(row: &'r R, first: usize) -> Result<C, Error>
+where
+    R: Row,
+    C: DecodeColumns<'r, R>,
+{
+    C::decode_columns(row, first)
+}
+
+#[doc(hidden)]
+pub trait DecodeColumns<'r, R: Row>: Sized {
+    fn decode_columns(row: &'r R, first: usize) -> Result<Self, Error>;
+}
+
+/// The size of the largest tuple which implements [`DecodeColumns`].
+#[doc(hidden)]
+pub const DECODE_COLUMNS_MAX: usize = 16;
+
+macro_rules! impl_decode_columns {
+    ($($T:ident $i:literal)+) => {
+        impl<'r, R, $($T),+> DecodeColumns<'r, R> for ($($T,)+)
+        where
+            R: Row,
+            usize: ColumnIndex<R>,
+            $($T: Decode<'r, R::Database>,)+
+        {
+            #[inline]
+            fn decode_columns(row: &'r R, first: usize) -> Result<Self, Error> {
+                Ok(($(row.try_get_unchecked::<$T, usize>(first + $i)?,)+))
+            }
+        }
+    };
+}
+
+impl_decode_columns!(T0 0);
+impl_decode_columns!(T0 0 T1 1);
+impl_decode_columns!(T0 0 T1 1 T2 2);
+impl_decode_columns!(T0 0 T1 1 T2 2 T3 3);
+impl_decode_columns!(T0 0 T1 1 T2 2 T3 3 T4 4);
+impl_decode_columns!(T0 0 T1 1 T2 2 T3 3 T4 4 T5 5);
+impl_decode_columns!(T0 0 T1 1 T2 2 T3 3 T4 4 T5 5 T6 6);
+impl_decode_columns!(T0 0 T1 1 T2 2 T3 3 T4 4 T5 5 T6 6 T7 7);
+impl_decode_columns!(T0 0 T1 1 T2 2 T3 3 T4 4 T5 5 T6 6 T7 7 T8 8);
+impl_decode_columns!(T0 0 T1 1 T2 2 T3 3 T4 4 T5 5 T6 6 T7 7 T8 8 T9 9);
+impl_decode_columns!(T0 0 T1 1 T2 2 T3 3 T4 4 T5 5 T6 6 T7 7 T8 8 T9 9 T10 10);
+impl_decode_columns!(T0 0 T1 1 T2 2 T3 3 T4 4 T5 5 T6 6 T7 7 T8 8 T9 9 T10 10 T11 11);
+impl_decode_columns!(T0 0 T1 1 T2 2 T3 3 T4 4 T5 5 T6 6 T7 7 T8 8 T9 9 T10 10 T11 11 T12 12);
+impl_decode_columns!(T0 0 T1 1 T2 2 T3 3 T4 4 T5 5 T6 6 T7 7 T8 8 T9 9 T10 10 T11 11 T12 12 T13 13);
+impl_decode_columns!(T0 0 T1 1 T2 2 T3 3 T4 4 T5 5 T6 6 T7 7 T8 8 T9 9 T10 10 T11 11 T12 12 T13 13 T14 14);
+impl_decode_columns!(T0 0 T1 1 T2 2 T3 3 T4 4 T5 5 T6 6 T7 7 T8 8 T9 9 T10 10 T11 11 T12 12 T13 13 T14 14 T15 15);
